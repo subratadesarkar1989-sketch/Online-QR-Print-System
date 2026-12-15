@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Print Panel</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: sans-serif; background: #f8fafc; margin: 0; padding: 20px; }
+    .header { display: flex; justify-content: space-between; align-items: center; max-width: 900px; margin: 0 auto 20px; }
+    .job-list { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .job-card { background: #fff; padding: 15px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .badge { padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: bold; }
+    .pending { background: #fef3c7; color: #92400e; }
+    .approved { background: #dcfce7; color: #166534; }
+    button { padding: 8px 14px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    .btn-print { background: #16a34a; color: #fff; }
+    .btn-view { background: #2563eb; color: #fff; }
+    .btn-del { background: #dc2626; color: #fff; }
+    #loginBox { max-width: 300px; margin: 100px auto; background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); text-align: center; }
+    #panel { display: none; }
+  </style>
+</head>
+<body>
+  <div id="loginBox">
+    <h3>অ্যাডমিন লগইন</h3>
+    <input type="password" id="pinInput" placeholder="PIN দিন" style="padding:8px; width:80%; margin-bottom:10px;">
+    <br>
+    <button class="btn-view" onclick="checkPin()">প্রবেশ করুন</button>
+  </div>
+
+  <div id="panel">
+    <div class="header">
+      <h2>🖨️ প্রিন্ট অ্যাডমিন প্যানেল</h2>
+      <button class="btn-view" onclick="loadJobs()">🔄 রিফ্রেশ</button>
+    </div>
+    <div id="jobList" class="job-list">লোড হচ্ছে...</div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://supabase.com/dashboard/project/mpukewlfyepwszloyvqx/settings/general';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1wdWtld2xmeWVwd3N6bG95dnF4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyOTc1NjYsImV4cCI6MjExMjg3MzU2Nn0.3tB1AzBhL-Y1HSR-JUZOxyy7zK3ATdqb6oDHwpHvCes';
+    const ADMIN_PIN = '198930'; // আপনার নিজের গোপন PIN দিন
+
+    const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    function checkPin() {
+      if (document.getElementById('pinInput').value === ADMIN_PIN) {
+        document.getElementById('loginBox').style.display = 'none';
+        document.getElementById('panel').style.display = 'block';
+        loadJobs();
+        setInterval(loadJobs, 5000); // প্রতি ৫ সেকেন্ডে অটো-চেক করবে
+      } else {
+        alert('ভুল PIN!');
+      }
+    }
+
+    async function loadJobs() {
+      const { data, error } = await supabaseClient
+        .from('print_jobs')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      const container = document.getElementById('jobList');
+      if (error) {
+        container.innerText = 'ত্রুটি: ' + error.message;
+        return;
+      }
+
+      if (data.length === 0) {
+        container.innerHTML = '<p style="text-align:center;">এখনো কোনো প্রিন্ট রিকোয়েস্ট আসেনি।</p>';
+        return;
+      }
+
+      container.innerHTML = data.map(job => `
+        <div class="job-card">
+          <div>
+            <strong>${job.customer_name}</strong>
+            <span class="badge ${job.status}">${job.status.toUpperCase()}</span><br>
+            <small>কপি: ${job.copies} | টাইপ: ${job.color_mode} | সময়: ${new Date(job.created_at).toLocaleTimeString()}</small>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <a href="${job.file_url}" target="_blank"><button class="btn-view">দেখুন</button></a>
+            <button class="btn-print" onclick="approveAndPrint(${job.id}, '${job.file_url}', '${job.file_type}')">Approve & Print</button>
+            <button class="btn-del" onclick="deleteJob(${job.id}, '${job.file_name}')">ডিলিট</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function approveAndPrint(id, url, type) {
+      // স্ট্যাটাস আপডেট
+      await supabaseClient.from('print_jobs').update({ status: 'approved' }).eq('id', id);
+      loadJobs();
+
+      // প্রিন্ট উইন্ডো ওপেন
+      const printWin = window.open('', '_blank');
+      if (type.includes('image')) {
+        printWin.document.write(`<html><body style="margin:0;text-align:center;"><img src="${url}" style="max-width:100%;" onload="window.print();"></body></html>`);
+      } else {
+        printWin.location.href = url;
+      }
+      printWin.document.close();
+    }
+
+    async function deleteJob(id, fileName) {
+      if (!confirm('প্রিন্ট হয়ে গেছে? ফাইলটি সার্ভার থেকে মুছে ফেলবেন?')) return;
+      await supabaseClient.storage.from('print_files').remove([fileName]);
+      await supabaseClient.from('print_jobs').delete().eq('id', id);
+      loadJobs();
+    }
+  </script>
+</body>
+</html>

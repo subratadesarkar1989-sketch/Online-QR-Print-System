@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ডকুমেন্ট প্রিন্টের জন্য আপলোড করুন</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: sans-serif; background: #f3f4f6; margin: 0; padding: 20px; display: flex; justify-content: center; }
+    .card { background: #fff; padding: 25px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 100%; max-width: 400px; }
+    h2 { margin-top: 0; color: #1f2937; text-align: center; }
+    label { display: block; margin: 12px 0 5px; font-weight: bold; font-size: 14px; color: #374151; }
+    input, select, button { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; box-sizing: border-box; font-size: 15px; }
+    button { background: #2563eb; color: #fff; font-weight: bold; border: none; margin-top: 20px; cursor: pointer; }
+    button:disabled { background: #93c5fd; }
+    #status { margin-top: 15px; text-align: center; font-weight: bold; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>📄 প্রিন্ট করতে ফাইল পাঠান</h2>
+    <label>আপনার নাম / ফোন নম্বর:</label>
+    <input type="text" id="customerName" placeholder="যেমন: রাহুল (9876543210)" required>
+
+    <label>ফাইল সিলেক্ট করুন (PDF, JPG, PNG):</label>
+    <input type="file" id="fileInput" accept=".pdf,.jpg,.jpeg,.png" required>
+
+    <label>কত কপি (Copies):</label>
+    <input type="number" id="copies" value="1" min="1" max="50">
+
+    <label>প্রিন্ট টাইপ:</label>
+    <select id="colorMode">
+      <option value="Black & White">Black & White (সাদাকালো)</option>
+      <option value="Color">Color (রঙিন)</option>
+    </select>
+
+    <button id="submitBtn" onclick="uploadAndSend()">Send for Print</button>
+    <div id="status"></div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://supabase.com/dashboard/project/mpukewlfyepwszloyvqx/settings/general';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1wdWtld2xmeWVwd3N6bG95dnF4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyOTc1NjYsImV4cCI6MjExMjg3MzU2Nn0.3tB1AzBhL-Y1HSR-JUZOxyy7zK3ATdqb6oDHwpHvCes';
+    const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    async function uploadAndSend() {
+      const name = document.getElementById('customerName').value.trim();
+      const fileInput = document.getElementById('fileInput');
+      const copies = parseInt(document.getElementById('copies').value) || 1;
+      const colorMode = document.getElementById('colorMode').value;
+      const btn = document.getElementById('submitBtn');
+      const status = document.getElementById('status');
+
+      if (!name || fileInput.files.length === 0) {
+        status.style.color = 'red';
+        status.innerText = 'অনুগ্রহ করে নাম এবং ফাইল সিলেক্ট করুন!';
+        return;
+      }
+
+      const file = fileInput.files[0];
+      const fileExt = file.name.split('.').pop();
+      const uniqueName = `${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
+
+      btn.disabled = true;
+      status.style.color = '#2563eb';
+      status.innerText = 'ফাইল আপলোড হচ্ছে...';
+
+      try {
+        // 1. Upload to Storage
+        const { error: uploadError } = await supabaseClient
+          .storage
+          .from('print_files')
+          .upload(uniqueName, file);
+
+        if (uploadError) throw uploadError;
+
+        // 2. Get Public URL
+        const { data: urlData } = supabaseClient
+          .storage
+          .from('print_files')
+          .getPublicUrl(uniqueName);
+
+        // 3. Save record in database
+        const { error: dbError } = await supabaseClient
+          .from('print_jobs')
+          .insert([{
+            customer_name: name,
+            file_url: urlData.publicUrl,
+            file_name: uniqueName,
+            file_type: file.type,
+            copies: copies,
+            color_mode: colorMode,
+            status: 'pending'
+          }]);
+
+        if (dbError) throw dbError;
+
+        status.style.color = 'green';
+        status.innerText = 'সফল! আপনার ফাইল অ্যাডমিন প্যানেলে পাঠানো হয়েছে।';
+        document.getElementById('customerName').value = '';
+        fileInput.value = '';
+      } catch (err) {
+        status.style.color = 'red';
+        status.innerText = 'ত্রুটি: ' + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>
